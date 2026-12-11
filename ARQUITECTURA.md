@@ -1474,6 +1474,69 @@ Ambos cambios desplegados y verificados (`/api/auth/me` 401 post-deploy
 en cada uno). Detalle completo en memoria de Claude,
 `proyecto_colome_ventas_sales_by_market_en_curso`.
 
+## Sales by Market/Región: drill-down por línea sacado (2026-12-11)
+
+Las filas de "Ventas por Región/Sales by Market" reusaban `renderSbl()`
+tal cual (misma función que Sales by Line of Business), heredando el
+link `.sbl-link` que abre el popup "Sales by Market" por línea de
+negocio (`desglose_mercado` en `snap.py`, filtra por
+`_clasificar_leaf`/`_mapa_linea_negocio`). Como el label de esta tabla
+es una región/país, nunca matcheaba ninguna línea -- el popup abría
+siempre "Sin datos para esta línea en el período". Pedido de Ezequiel:
+sacar el drill-down de esta hoja en vez de arreglar el popup.
+`renderSbl(rows, sinLink)` -- 2do parámetro nuevo, si es `true` la
+celda de label es texto plano. `crearSnapInstance` llama
+`renderSbl(rows, true)` solo en la instancia `esMercado`. Commit
+`c8e90d5`. Detalle: memoria `proyecto_colome_ventas_fix_drilldown_region_vacio`.
+
+## Selector de mes: agregar el mes EN CURSO (2026-12-11)
+
+Sales Performance y Ventas por Región comparten el selector `#sbSnap`,
+que solo llegaba hasta el último mes cerrado (`_meses_disponibles()`).
+Pedido de Ezequiel: agregar el mes en curso para poder monitorearlo sin
+esperar al cierre, sin cambiar el default (sigue siendo el último mes
+cerrado). `_meses_disponibles()` agrega el mes calendario actual al
+final de la lista; `snap.js::poblarSelectorMes()` marca esa opción con
+"(en curso)". Commit `eb3a5d5`.
+
+**2do ajuste, mismo día** (Ezequiel, tras usarlo: "consulte mes en
+curso y me tardó bastante"): el mes en curso quedaba SIN cache (un
+rango abierto no puede cachearse sin vencimiento como los cerrados),
+así que recalculaba `ventas_sbl`/`ventas_mercado`/`ventas_fdelmotte` en
+vivo en CADA request -- la misma demora documentada como motivo
+original del cache de rangos cerrados. Fix: `_cache_corto(key, calc)`,
+cache nuevo SOLO en memoria (`_snap_abierto_cache`, NO en
+`SNAP_RANGE_CACHE`/disco), TTL 10 min (`_ABIERTO_TTL_SEG`). Las 3
+funciones `_cached` usan `_cache_corto` cuando `_rango_cerrado(hasta)`
+es falso. Separado a propósito del cache sin vencimiento de los rangos
+cerrados -- no mezclar los dos. Commit `33cd4a7`. Detalle: memoria
+`proyecto_colome_ventas_mes_en_curso_selector`.
+
+## Agrupante de Marca: nombre corregido a "Fdelmotte" (2026-12-11)
+
+El agrupante sembrado el 2026-11-03 decía "Familia del Monte" (pedido
+literal de Ezequiel ese día) -- Ezequiel: "me corrigieron que es
+Fdelmotte". Cambiado el valor en la semilla de `marca_agrupante_mapa`
+(`database.py`), el string literal que lo busca en `app.js`
+(`MARCAS_POR_AGRUPANTE.get`) y el label en Datos Maestros. La fila YA
+SEMBRADA en producción se corrigió a mano (`UPDATE marca_agrupante_mapa
+SET agrupante='Fdelmotte' WHERE agrupante='Familia del Monte'`) porque
+la siembra de `database.py` solo corre una vez. Commit `6adcf88`.
+Detalle: memoria `proyecto_colome_ventas_fix_nombre_agrupante_fdelmotte`.
+
+## Otros Análisis: ordenar por columna en los drill-downs (2026-12-11)
+
+Las 3 tablas principales (Por Cliente/SKU/Vendedor) ya usaban el
+patrón compartido `SortTh`/`ordenar` (header cliqueable, flecha
+▲/▼). Los 2 MODALES de drill-down (`DesgloseMarcaProductoModal`,
+`DesgloseClienteModal`) habían quedado con `<th>` fijos desde que se
+crearon (2026-11-03). Pedido de Ezequiel: mismo comportamiento en todos
+los drill-downs. Se extendió el mismo patrón a ambos, incluyendo
+columnas derivadas que no vienen en la fila cruda (% Desc. =
+descuento/ars, Precio Promedio = ars/cajas) -- calculadas al vuelo
+dentro de la función `valor()` de `ordenar`. Commit `010d99d`. Detalle:
+memoria `proyecto_colome_ventas_sort_drilldowns_otros_analisis`.
+
 ## Deploy
 
 - **URL producción:** https://colome-ventas.gruposamadhiai.com
