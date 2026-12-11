@@ -773,7 +773,7 @@ function MarcaAgrupanteMapa() {
         <div>
           <h3 className="text-sm font-semibold text-[#1c1811]">Agrupante de Marca</h3>
           <p className="text-[11px] text-[#847c68] mt-0.5">
-            Agrupa cada valor de Brand de <code>ig_ventas</code> en un agrupante previo (Colomé &amp; Amalaya, Familia del Monte). Usado como filtro de conveniencia en Panel de Ventas / Ventas por Región -- el filtro de Brand detallado sigue existiendo igual.
+            Agrupa cada valor de Brand de <code>ig_ventas</code> en un agrupante previo (Colomé &amp; Amalaya, Fdelmotte). Usado como filtro de conveniencia en Panel de Ventas / Ventas por Región -- el filtro de Brand detallado sigue existiendo igual.
           </p>
         </div>
         {puedeEditar && (

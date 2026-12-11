@@ -295,7 +295,7 @@ def init_db():
             ("COLOME **", "Colomé & Amalaya"),
             ("AMALAYA **", "Colomé & Amalaya"),
             ("TERROTORIO **", "Colomé & Amalaya"),
-            ("FDELMOTTE **", "Familia del Monte"),
+            ("FDELMOTTE **", "Fdelmotte"),
         ]
         conn.executemany(
             "INSERT INTO marca_agrupante_mapa (brand, agrupante) VALUES (?, ?)",

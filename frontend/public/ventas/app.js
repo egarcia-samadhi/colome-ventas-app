@@ -187,11 +187,12 @@
   // no mezclada en el número consolidado de Panel de Ventas (ver pestaña
   // aparte en Sales Performance, más abajo). Por eso el chip de Brand
   // arranca con TODAS las marcas tildadas MENOS FdelMotte (= agrupante
-  // "Familia del Monte"), al revés del resto de los filtros (nada tildado =
-  // sin filtro) -- se suma tildando su chip si alguna vez hace falta verla
-  // adentro del consolidado.
-  const DEFAULT_BRAND = new Set((MARCAS_POR_AGRUPANTE.get('Familia del Monte') || []).length
-    ? D.brand.map((_, i) => i).filter(i => !(MARCAS_POR_AGRUPANTE.get('Familia del Monte') || []).includes(i))
+  // "Fdelmotte" -- corregido 2026-12-11, el nombre del agrupante decía
+  // "Familia del Monte" y Ariel corrigió que es "Fdelmotte"), al revés del
+  // resto de los filtros (nada tildado = sin filtro) -- se suma tildando
+  // su chip si alguna vez hace falta verla adentro del consolidado.
+  const DEFAULT_BRAND = new Set((MARCAS_POR_AGRUPANTE.get('Fdelmotte') || []).length
+    ? D.brand.map((_, i) => i).filter(i => !(MARCAS_POR_AGRUPANTE.get('Fdelmotte') || []).includes(i))
     : D.brand.map((_, i) => i));
   const brandEsDefault = () => st.brand.size === DEFAULT_BRAND.size && [...DEFAULT_BRAND].every(i => st.brand.has(i));
   const ejercicioInicial = EJERCICIOS_DISPONIBLES.includes(EJERCICIO_ACTUAL) ? EJERCICIO_ACTUAL : EJERCICIOS_DISPONIBLES[EJERCICIOS_DISPONIBLES.length - 1];

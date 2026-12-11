@@ -684,13 +684,13 @@ Pedido explícito de Ezequiel: el Panel de Ventas venía pre-filtrado tildando
 a mano todas las marcas menos FdelMotte -- mismo problema conceptual que el
 de Canal, resuelto con el mismo patrón: filtro PREVIO que agrupa los 5
 valores crudos de Brand (`d_rubro`, universo `GRUPO_VALIDO = "VINOS **"`)
-en 2 agrupantes ("Colomé & Amalaya" y "Familia del Monte"), SIN sacar el
-filtro de Brand detallado.
+en 2 agrupantes ("Colomé & Amalaya" y "Fdelmotte" -- nombre corregido
+2026-12-11, ver nota al final de esta sección), SIN sacar el filtro de
+Brand detallado.
 
 - **Valores reales confirmados en vivo (2026-11-03):** `ALTURA MAXIMA **`,
   `COLOME **`, `AMALAYA **` y `TERROTORIO **` (typo real del ERP, no es un
-  bug de la app) van a "Colomé & Amalaya"; `FDELMOTTE **` va a "Familia del
-  Monte".
+  bug de la app) van a "Colomé & Amalaya"; `FDELMOTTE **` va a "Fdelmotte".
 - **Catálogo:** `marca_agrupante_mapa` (`database.py`) -- 1 `brand` -> 1
   `agrupante`, mismo criterio que `canal_agrupante_mapa` (catálogo fijo
   editable a mano, no auto-sincronizado).
@@ -700,13 +700,23 @@ filtro de Brand detallado.
 - **Frontend (`app.js`):** sidebar agrega "Agrupante de Marca" ARRIBA de
   "Brand", mismo mecanismo de chips que Agrupante de Canal. El default
   histórico ("todo tildado menos FdelMotte") ahora sale del agrupante
-  "Familia del Monte" en vez de buscar el string "DELMOTTE" a mano
+  "Fdelmotte" en vez de buscar el string "DELMOTTE" a mano
   (`FDELMOTTE_IDX` eliminado). El botón "Limpiar filtros" ahora llama
   `buildSidebar()` completo para que los chips de ambos agrupantes
   (Canal y Marca) queden consistentes tras limpiar.
 - **Datos Maestros:** nueva pestaña "Agrupante de Marca"
   (`frontend/src/app/datos-maestros/page.tsx::MarcaAgrupanteMapa`), mismo
   patrón visual que Canal/Jurisdicción.
+- **Corrección de nombre (2026-12-11):** el agrupante decía "Familia del
+  Monte" -- Ezequiel: "me corrigieron que es Fdelmotte" (no es una
+  traducción libre del apellido, es el nombre real). Cambiado el valor
+  sembrado en `marca_agrupante_mapa` (`database.py`) y el string literal
+  que lo busca en `app.js` (`MARCAS_POR_AGRUPANTE.get('Fdelmotte')`), más
+  el label en Datos Maestros. La fila YA EXISTENTE en la base de
+  producción se actualizó a mano (`UPDATE marca_agrupante_mapa SET
+  agrupante='Fdelmotte' WHERE agrupante='Familia del Monte'`) porque la
+  siembra de `database.py` solo corre una vez (tabla vacía) -- cambiar el
+  código solo no alcanza para una instalación ya sembrada.
 - **Sin control de integridad dedicado** (a diferencia de Canal): con solo
   5 valores fijos no se justificó agregar un chequeo "marcas sin
   agrupante" de oficio -- si aparece una 6ta marca algún día, se clasifica
