@@ -37,7 +37,7 @@ const SBL_TOTAL_ROWS = new Set(['TOTAL SALES TO THIRD PARTIES', 'TOTAL SALES', '
   // Sales by Market: subtotales de zona con desglose país por país debajo
   'Total Caribbean', 'Total Latin America', 'Europe', 'Asia Pacific and Middle East']);
 
-function renderSbl(rows) {
+function renderSbl(rows, sinLink) {
   let html = `<table><thead>
     <tr class="grp">
       <th></th>
@@ -57,7 +57,7 @@ function renderSbl(rows) {
     if (r === null) { html += `<tr class="spacer"><td colspan="12"></td></tr>`; return; }
     const isTotal = SBL_TOTAL_ROWS.has(r.label);
     html += `<tr class="${isTotal ? 'total' : ''}">`;
-    html += td(`<a href="#" class="sbl-link" data-label="${r.label.replace(/"/g, '&quot;')}">${r.label}</a>`, 'label');
+    html += td(sinLink ? r.label : `<a href="#" class="sbl-link" data-label="${r.label.replace(/"/g, '&quot;')}">${r.label}</a>`, 'label');
     html += td(fmtUsd(r.usd_act));
     html += td(fmtUsd(r.usd_ly));
     html += td(fmtPct(r.usd_vs_ly), pctClass(r.usd_vs_ly));
@@ -215,8 +215,14 @@ function crearSnapInstance({ dataElId, rootElId, qs, esFdelMotte, esMercado }) {
     // hoja sales by market") -- reusa renderSbl() tal cual, las filas de
     // `ventas_mercado()` (snap.py) tienen el MISMO shape que las de SBL
     // (label/usd_act/usd_ly/usd_bud/lit_.../gm_act).
+    // Sin drill-down (pedido explícito de Ezequiel 2026-12-11: "saca el
+    // drill down en la hoja ventas por region") -- el popup de Sales by
+    // Market filtra por línea de negocio (desglose_mercado), pero el label
+    // de esta tabla es una región/país, nunca matchea ninguna línea y el
+    // popup salía siempre vacío ("Sin datos para esta línea en el
+    // período"). En vez de ese falso drill-down, filas de texto plano.
     if (esMercado) {
-      sblTableEl.innerHTML = renderSbl(period === 'mes' ? RAW.mercado_mes : RAW.mercado_ytd);
+      sblTableEl.innerHTML = renderSbl(period === 'mes' ? RAW.mercado_mes : RAW.mercado_ytd, true);
       return;
     }
     sblTableEl.innerHTML = renderSbl(period === 'mes' ? RAW.sbl_mes : RAW.sbl_ytd);
