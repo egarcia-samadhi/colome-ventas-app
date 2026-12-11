@@ -286,12 +286,16 @@ interface FilaMarcaProducto {
 // down por factura (ver `DesgloseClienteModal` más abajo) -- la
 // composición por factura (`ComposicionModal`/`/detalle-facturas`) quedó
 // sin ningún consumidor y se sacó del todo, no quedó código muerto.
+type ColMarcaProducto = "marca" | "d_articulo" | "cajas" | "ars" | "descuento" | "pctDesc" | "precioProm";
+
 function DesgloseMarcaProductoModal({ cliente, desde, hasta, onClose }: {
   cliente: string; desde: string; hasta: string; onClose: () => void;
 }) {
   const [rows, setRows] = useState<FilaMarcaProducto[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState<ColMarcaProducto>>({ col: "ars", dir: "desc" });
+  const onSort = (col: ColMarcaProducto) => setSort((prev) => prev.col === col ? { col, dir: prev.dir === "desc" ? "asc" : "desc" } : { col, dir: "desc" });
 
   useEffect(() => {
     setLoading(true);
@@ -310,6 +314,11 @@ function DesgloseMarcaProductoModal({ cliente, desde, hasta, onClose }: {
   }, [desde, hasta, cliente]);
 
   const total = rows.reduce((a, f) => ({ cajas: a.cajas + f.cajas, ars: a.ars + f.ars, descuento: a.descuento + f.descuento }), { cajas: 0, ars: 0, descuento: 0 });
+  const ranking = ordenar(rows, sort, (f, col) => {
+    if (col === "pctDesc") return f.ars ? f.descuento / f.ars : -Infinity;
+    if (col === "precioProm") return f.cajas ? f.ars / f.cajas : -Infinity;
+    return f[col as keyof FilaMarcaProducto] as string | number;
+  });
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
@@ -332,13 +341,13 @@ function DesgloseMarcaProductoModal({ cliente, desde, hasta, onClose }: {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-[#f7f5f0]">
-                  <th className="py-2 px-3 text-left text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Marca</th>
-                  <th className="py-2 px-3 text-left text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Producto</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Cajas9l</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Venta Neta</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Desc. Comercial</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">% Desc.</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Precio Prom. (Caja9l)</th>
+                  <SortTh label="Marca" col="marca" sort={sort} onSort={onSort} align="left" />
+                  <SortTh label="Producto" col="d_articulo" sort={sort} onSort={onSort} align="left" />
+                  <SortTh label="Cajas9l" col="cajas" sort={sort} onSort={onSort} />
+                  <SortTh label="Venta Neta" col="ars" sort={sort} onSort={onSort} />
+                  <SortTh label="Desc. Comercial" col="descuento" sort={sort} onSort={onSort} />
+                  <SortTh label="% Desc." col="pctDesc" sort={sort} onSort={onSort} />
+                  <SortTh label="Precio Prom. (Caja9l)" col="precioProm" sort={sort} onSort={onSort} />
                 </tr>
               </thead>
               <tbody>
@@ -346,7 +355,7 @@ function DesgloseMarcaProductoModal({ cliente, desde, hasta, onClose }: {
                   <tr><td colSpan={7} className="py-10 text-center text-[#847c68]">Sin ventas para este cliente en el rango</td></tr>
                 ) : (
                   <>
-                    {rows.map((f) => (
+                    {ranking.map((f) => (
                       <tr key={`${f.marca}::${f.c_articulo}`} className="border-t border-[#f3efe4] hover:bg-[#f7f5f0]">
                         <td className="py-1.5 px-3 text-[#1c1811] whitespace-nowrap">{f.marca}</td>
                         <td className="py-1.5 px-3 text-[#1c1811]">{f.d_articulo}</td>
@@ -388,12 +397,16 @@ interface FilaDesgloseCliente {
 // ultimo, por vendedor, no hagas la apertura por factura" -- mismo
 // desglose, con `vendedor` opcional para acotar a la celda
 // vendedor×artículo clickeada).
+type ColDesgloseCliente = "cliente" | "cajas" | "ars" | "descuento" | "pctDesc";
+
 function DesgloseClienteModal({ titulo, c_articulo, vendedor, desde, hasta, onClose }: {
   titulo: string; c_articulo: string; vendedor?: string; desde: string; hasta: string; onClose: () => void;
 }) {
   const [rows, setRows] = useState<FilaDesgloseCliente[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [sort, setSort] = useState<SortState<ColDesgloseCliente>>({ col: "ars", dir: "desc" });
+  const onSort = (col: ColDesgloseCliente) => setSort((prev) => prev.col === col ? { col, dir: prev.dir === "desc" ? "asc" : "desc" } : { col, dir: "desc" });
 
   useEffect(() => {
     setLoading(true);
@@ -421,6 +434,7 @@ function DesgloseClienteModal({ titulo, c_articulo, vendedor, desde, hasta, onCl
   // mismo dato en las 2 vistas que lo usan (Por SKU y Por Vendedor) --
   // pedido explícito de Ezequiel: "sacá la columna cantidad, y pone caja
   // de 9".
+  const ranking = ordenar(rows, sort, (f, col) => col === "pctDesc" ? (f.ars ? f.descuento / f.ars : -Infinity) : (f[col as keyof FilaDesgloseCliente] as string | number));
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
@@ -443,11 +457,11 @@ function DesgloseClienteModal({ titulo, c_articulo, vendedor, desde, hasta, onCl
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-[#f7f5f0]">
-                  <th className="py-2 px-3 text-left text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Cliente</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Caja de 9</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Venta Neta</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">Desc. Comercial</th>
-                  <th className="py-2 px-3 text-right text-[11px] uppercase tracking-wider font-semibold text-[#5a5342]">% Desc.</th>
+                  <SortTh label="Cliente" col="cliente" sort={sort} onSort={onSort} align="left" />
+                  <SortTh label="Caja de 9" col="cajas" sort={sort} onSort={onSort} />
+                  <SortTh label="Venta Neta" col="ars" sort={sort} onSort={onSort} />
+                  <SortTh label="Desc. Comercial" col="descuento" sort={sort} onSort={onSort} />
+                  <SortTh label="% Desc." col="pctDesc" sort={sort} onSort={onSort} />
                 </tr>
               </thead>
               <tbody>
@@ -455,7 +469,7 @@ function DesgloseClienteModal({ titulo, c_articulo, vendedor, desde, hasta, onCl
                   <tr><td colSpan={5} className="py-10 text-center text-[#847c68]">Sin ventas de este artículo en el rango</td></tr>
                 ) : (
                   <>
-                    {rows.map((f) => (
+                    {ranking.map((f) => (
                       <tr key={f.cliente} className="border-t border-[#f3efe4] hover:bg-[#f7f5f0]">
                         <td className="py-1.5 px-3 text-[#1c1811]">{f.cliente}</td>
                         <td className="py-1.5 px-3 text-right tabular-nums">{fmtCajas(f.cajas)}</td>
