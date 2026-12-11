@@ -59,6 +59,7 @@ anterior, posible desde que arrancó el histórico real en 2025-09-01) --
 mismo criterio que Panel de Ventas. Ejercicio fiscal Colomé: julio a junio
 (igual que `public/ventas/app.js`, P01=julio)."""
 import json
+import time
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -118,11 +119,37 @@ def limpiar_snap_cache() -> None:
         pass
 
 
+
+# Cache corto del mes EN CURSO (2026-12-11, pedido explícito de Ezequiel
+# después de notar la demora: "consulte mes en curso y me tardó bastante"
+# -- un rango abierto no puede cachearse sin vencimiento como los meses
+# cerrados (sus datos cambian día a día), pero tampoco tiene sentido
+# recalcularlo en vivo en CADA request, ya que es lo que hacía lenta esa
+# consulta. 10 minutos de TTL: la primera consulta de cada ventana paga
+# el costo real, el resto son instantáneas; a lo sumo 10 min desfasado.
+# Solo en memoria (no en SNAP_RANGE_CACHE/disco) -- no hace falta
+# sobrevivir a un restart, y mezclar vencimiento con el cache sin
+# vencimiento de los rangos cerrados invitaba al mismo bug que ya mordió
+# una vez (ver feedback_snap_cache_sobrevive_deploy_logica_nueva).
+_ABIERTO_TTL_SEG = 10 * 60
+_snap_abierto_cache: dict[str, tuple[float, object]] = {}
+
+
+def _cache_corto(key: str, calc):
+    ahora = time.monotonic()
+    hit = _snap_abierto_cache.get(key)
+    if hit and ahora - hit[0] < _ABIERTO_TTL_SEG:
+        return hit[1]
+    valor = calc()
+    _snap_abierto_cache[key] = (ahora, valor)
+    return valor
+
+
 def _ventas_sbl_cached(desde: date, hasta_incl: date) -> list[dict | None]:
-    if not _rango_cerrado(hasta_incl):
-        return ventas_sbl(desde, hasta_incl)
-    cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_sbl"
+    if not _rango_cerrado(hasta_incl):
+        return _cache_corto(key, lambda: ventas_sbl(desde, hasta_incl))
+    cache = _cargar_snap_cache()
     if key not in cache:
         cache[key] = ventas_sbl(desde, hasta_incl)
         _guardar_snap_cache()
@@ -130,10 +157,10 @@ def _ventas_sbl_cached(desde: date, hasta_incl: date) -> list[dict | None]:
 
 
 def _ventas_mercado_cached(desde: date, hasta_incl: date) -> list[dict | None]:
-    if not _rango_cerrado(hasta_incl):
-        return ventas_mercado(desde, hasta_incl)
-    cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_mercado"
+    if not _rango_cerrado(hasta_incl):
+        return _cache_corto(key, lambda: ventas_mercado(desde, hasta_incl))
+    cache = _cargar_snap_cache()
     if key not in cache:
         cache[key] = ventas_mercado(desde, hasta_incl)
         _guardar_snap_cache()
@@ -141,10 +168,10 @@ def _ventas_mercado_cached(desde: date, hasta_incl: date) -> list[dict | None]:
 
 
 def _ventas_fdelmotte_cached(desde: date, hasta_incl: date) -> dict:
-    if not _rango_cerrado(hasta_incl):
-        return ventas_fdelmotte(desde, hasta_incl)
-    cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_fm"
+    if not _rango_cerrado(hasta_incl):
+        return _cache_corto(key, lambda: ventas_fdelmotte(desde, hasta_incl))
+    cache = _cargar_snap_cache()
     if key not in cache:
         cache[key] = ventas_fdelmotte(desde, hasta_incl)
         _guardar_snap_cache()
