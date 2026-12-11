@@ -375,8 +375,14 @@ function poblarSelectorMes() {
   const sel = document.getElementById('snapMesSel');
   if (!sel) return;
   const RAW = JSON.parse(document.getElementById('colome-data').textContent);
-  sel.innerHTML = (RAW.meses_disponibles || [])
-    .map(m => `<option value="${m}" ${m === RAW.periodo ? 'selected' : ''}>${labelMes(m)}</option>`)
+  // Último valor de `meses_disponibles` es el mes EN CURSO (agregado
+  // 2026-12-11 -- ver `_meses_disponibles` en snap.py), para que se pueda
+  // monitorear sin esperar al cierre; se marca aparte porque sus datos
+  // todavía pueden cambiar, a diferencia de los meses cerrados.
+  const disponibles = RAW.meses_disponibles || [];
+  const mesEnCurso = disponibles[disponibles.length - 1];
+  sel.innerHTML = disponibles
+    .map(m => `<option value="${m}" ${m === RAW.periodo ? 'selected' : ''}>${labelMes(m)}${m === mesEnCurso ? ' (en curso)' : ''}</option>`)
     .join('');
 }
 poblarSelectorMes();

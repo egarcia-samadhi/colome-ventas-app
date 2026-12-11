@@ -119,6 +119,8 @@ def limpiar_snap_cache() -> None:
 
 
 def _ventas_sbl_cached(desde: date, hasta_incl: date) -> list[dict | None]:
+    if not _rango_cerrado(hasta_incl):
+        return ventas_sbl(desde, hasta_incl)
     cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_sbl"
     if key not in cache:
@@ -128,6 +130,8 @@ def _ventas_sbl_cached(desde: date, hasta_incl: date) -> list[dict | None]:
 
 
 def _ventas_mercado_cached(desde: date, hasta_incl: date) -> list[dict | None]:
+    if not _rango_cerrado(hasta_incl):
+        return ventas_mercado(desde, hasta_incl)
     cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_mercado"
     if key not in cache:
@@ -137,6 +141,8 @@ def _ventas_mercado_cached(desde: date, hasta_incl: date) -> list[dict | None]:
 
 
 def _ventas_fdelmotte_cached(desde: date, hasta_incl: date) -> dict:
+    if not _rango_cerrado(hasta_incl):
+        return ventas_fdelmotte(desde, hasta_incl)
     cache = _cargar_snap_cache()
     key = f"{desde.isoformat()}_{hasta_incl.isoformat()}_fm"
     if key not in cache:
@@ -1198,17 +1204,32 @@ def _mes_cerrado_anterior() -> tuple[date, date]:
     return _rango_mes(anio, mes)
 
 
+def _rango_cerrado(hasta_incl: date) -> bool:
+    """True si el rango (identificado por su fecha de fin) ya terminó --
+    o sea, puede cachearse sin vencimiento. El mes EN CURSO (agregado al
+    selector 2026-12-11, ver `_meses_disponibles`) nunca es cerrado: sus
+    datos todavía cambian día a día, a diferencia de los meses anteriores
+    que ya no reciben comprobantes nuevos."""
+    return hasta_incl < date.today()
+
+
 def _meses_disponibles() -> list[str]:
     """Lista "YYYY-MM" desde el inicio del histórico real hasta el último
-    mes cerrado -- para poblar el selector de mes del sidebar (pedido
-    explícito de Ezequiel 2026-10-19: "en el sidebar tiene que decir qué
-    mes querés ver")."""
+    mes cerrado, MÁS el mes en curso al final -- para poblar el selector
+    de mes del sidebar (pedido explícito de Ezequiel 2026-10-19: "en el
+    sidebar tiene que decir qué mes querés ver"; mes en curso agregado
+    2026-12-11, pedido explícito: "agregar en el filtro de estas dos
+    hojas [Ventas por Región/Sales Performance] el mes en curso para que
+    si lo desean puedan monitorear el mes en curso" -- el default sin
+    `mes` en la query sigue siendo el último mes CERRADO, sin cambios)."""
     _, hasta_cerrado = _mes_cerrado_anterior()
     out = []
     anio, mes = DESDE_HISTORICO.year, DESDE_HISTORICO.month
     while date(anio, mes, 1) <= hasta_cerrado:
         out.append(f"{anio:04d}-{mes:02d}")
         anio, mes = (anio + 1, 1) if mes == 12 else (anio, mes + 1)
+    hoy = date.today()
+    out.append(f"{hoy.year:04d}-{hoy.month:02d}")
     return out
 
 
