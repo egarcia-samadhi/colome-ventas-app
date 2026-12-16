@@ -181,7 +181,9 @@ Durante la verificación en vivo del punto anterior, el tablero completo quedó 
 
 - **Gotcha de cache (recurrente, atención si se agrega un campo nuevo a
   `CAMPOS_USADOS`):** el cache por-día en disco (`/data/ig_ventas_cache`,
-  persistente para siempre en meses cerrados) solo tiene las claves que
+  persistente para siempre pasados los 15 días de margen -- ver
+  `_dia_fuera_de_margen`, sección "Cruce AFIP: faltantes falsos por
+  caché congelado" más abajo) solo tiene las claves que
   estaban en `CAMPOS_USADOS` al momento de cachear ese día. Agregar una
   clave nueva (pasó dos veces el 2026-10-19: `c_articulo`/`n_vendedor`
   primero, `d_articulo` después porque se había olvidado) requiere **purgar
@@ -1536,6 +1538,51 @@ columnas derivadas que no vienen en la fila cruda (% Desc. =
 descuento/ars, Precio Promedio = ars/cajas) -- calculadas al vuelo
 dentro de la función `valor()` de `ordenar`. Commit `010d99d`. Detalle:
 memoria `proyecto_colome_ventas_sort_drilldowns_otros_analisis`.
+
+## Cruce AFIP: faltantes falsos por caché congelado en meses cerrados (2026-12-16)
+
+Ezequiel reportó 3 comprobantes que Cruce AFIP marcaba "sin match" y
+preguntó si de verdad no estaban en Redline. Verificación directa contra
+la API de ig_ventas (bypaseando el caché): **los 3 existían**. Causa
+raíz: el caché por-día de `ig_ventas.py` (`/data/ig_ventas_cache`) se
+congelaba "para siempre" apenas cambiaba el mes calendario (supuesto de
+Ezequiel 2026-10-08, "si ya cerró, no va a cambiar más"), pero los 3
+comprobantes se habían cargado en Redline DESPUÉS de ese cierre -- hasta
+13 días después en el peor caso (ver tabla con `f_grabacion` vs. fecha
+real en memoria de Claude). El ERP sí recibe cargas retroactivas en
+meses ya cerrados, y el caché nunca se enteraba porque no se volvía a
+pedir ese día.
+
+Pedido de Ezequiel para el fix: *"si AFIP te permite emitir un
+comprobante hasta 10 días para atrás, por qué nosotros no lo vamos a
+permitir"*.
+
+- **`ig_ventas.py`:** `_mes_cerrado()` (por mes calendario) reemplazada
+  por `_dia_fuera_de_margen()` -- un día recién se cachea para siempre
+  cuando pasaron `DIAS_MARGEN_CARGA_TARDIA = 15` días desde esa fecha (no
+  al cambiar de mes). Mientras está dentro del margen usa el mismo TTL
+  corto (`TTL_MES_EN_CURSO`, 6hs) que ya tenía el mes en curso. Nueva
+  función pública `refrescar_dia(dia)` -- fuerza un re-fetch a la API en
+  vivo de un día puntual, pase lo que pase con su caché.
+- **`afip.py`:** el matching de `calcular_cruce()` se extrajo a
+  `_matchear()` para poder repetirlo. Si queda algún "faltante" después
+  del primer match, se refrescan en vivo (vía `refrescar_dia`) los días
+  puntuales de esos faltantes y se reintenta el match UNA vez antes de
+  reportarlos como sin match de verdad.
+- Nota importante: este margen de 15 días es específico de `_fetch_dia`
+  (consumido por Cruce AFIP vía `neto_y_cae_por_comprobante`). El caché
+  agregado de Panel de Ventas (`PANEL_AGG_CACHE`) sigue usando SU PROPIO
+  criterio, por mes calendario puro -- no se tocó, queda fuera de este
+  pedido puntual. Si en el futuro aparece el mismo síntoma (números de
+  Panel de Ventas que no se actualizan tras una carga tardía en un mes
+  cerrado), replicar ahí el mismo patrón.
+
+Verificado en vivo (sin UI, `docker exec` + `afip.calcular_cruce()`
+directo): `comprobantes_sin_match` pasó a `0`; el caché de los 3 días
+quedó reescrito con los comprobantes adentro, así que no dependen de que
+alguien vuelva a pedir el cruce para seguir matcheando. Commit `4af7f27`.
+Detalle completo en memoria de Claude,
+`proyecto_colome_ventas_fix_faltantes_caducidad_cache_ig_ventas`.
 
 ## Deploy
 
