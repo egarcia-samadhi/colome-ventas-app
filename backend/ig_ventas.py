@@ -110,15 +110,23 @@ def _fetch_dia_remoto(dia: date) -> list[dict]:
 
 
 TTL_MES_EN_CURSO = 6 * 3600  # segundos
+DIAS_MARGEN_CARGA_TARDIA = 15  # ver docstring de _dia_fuera_de_margen
 
 
-def _mes_cerrado(dia: date) -> bool:
-    """Un día es cacheable PARA SIEMPRE si su mes calendario ya cerró --
-    pedido explícito de Ezequiel 2026-10-08 ("si ventas vs afip ya cerró, no
-    va a cambiar, ya por temas fiscales y legales"): una vez que un período
-    cierra, el ERP no lo vuelve a modificar."""
-    hoy = date.today()
-    return (dia.year, dia.month) != (hoy.year, hoy.month)
+def _dia_fuera_de_margen(dia: date) -> bool:
+    """Un día es cacheable PARA SIEMPRE recién cuando pasaron
+    DIAS_MARGEN_CARGA_TARDIA días calendario desde esa fecha -- NO al
+    cambiar el mes calendario (criterio viejo, pedido de Ezequiel
+    2026-10-08: "si ventas vs afip ya cerró, no va a cambiar, ya por temas
+    fiscales y legales"). Ese supuesto resultó falso: encontrado 2026-12-16
+    reconciliando 3 comprobantes que Cruce AFIP marcaba "sin match" -- los
+    3 existían en Redline, pero se habían cargado ahí días DESPUÉS de que
+    su mes ya estaba cerrado y cacheado para siempre (el peor caso, 13 días
+    después). Pedido explícito de Ezequiel 2026-12-16: "si AFIP te permite
+    emitir un comprobante hasta 10 días para atrás, por qué nosotros no lo
+    vamos a permitir" -- 15 días deja colchón sobre esos 10 de AFIP y sobre
+    el peor caso real encontrado."""
+    return (date.today() - dia).days > DIAS_MARGEN_CARGA_TARDIA
 
 
 def _periodo_de_fila(it: dict, dia: date) -> str:
@@ -146,22 +154,22 @@ def _periodo_de_fila(it: dict, dia: date) -> str:
 
 
 def _fetch_dia(dia: date, forzar: bool = False) -> list[dict]:
-    """Cache por día: los meses ya cerrados se cachean para siempre (ver
-    `_mes_cerrado`). El día de HOY nunca se cachea (sigue cargándose
-    durante la jornada). Los días YA PASADOS del mes EN CURSO (ej. el 1 de
-    octubre, mientras estamos a 8 de octubre) todavía pueden recibir
-    comprobantes cargados tarde hasta que el mes cierre -- pero recién
-    volver a pedirlos a la API externa EN CADA request de Panel de Ventas
-    los hacía tardar ~17s solo para esos pocos días (encontrado 2026-10-08).
-    Se cachean igual, con un TTL corto (`TTL_MES_EN_CURSO`, 6 horas) en vez
-    de sin cache -- balance entre ver una carga tardía razonablemente rápido
-    y no re-pegarle a la API externa en cada clic."""
+    """Cache por día: los días que ya salieron del margen de carga tardía
+    se cachean para siempre (ver `_dia_fuera_de_margen`). El día de HOY
+    nunca se cachea (sigue cargándose durante la jornada). Los días dentro
+    del margen (ej. recién pasados, mientras puede llegar una carga tardía
+    a Redline) todavía pueden recibir comprobantes cargados tarde -- pero
+    recién volver a pedirlos a la API externa EN CADA request de Panel de
+    Ventas los hacía tardar ~17s solo para esos pocos días (encontrado
+    2026-10-08). Se cachean igual, con un TTL corto (`TTL_MES_EN_CURSO`, 6
+    horas) en vez de sin cache -- balance entre ver una carga tardía
+    razonablemente rápido y no re-pegarle a la API externa en cada clic."""
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache_file = CACHE_DIR / f"{dia.isoformat()}.json"
     hoy = date.today()
     es_hoy = dia == hoy
     cacheable = not es_hoy
-    ttl = None if _mes_cerrado(dia) else TTL_MES_EN_CURSO
+    ttl = None if _dia_fuera_de_margen(dia) else TTL_MES_EN_CURSO
     if not forzar and cacheable and cache_file.exists():
         vencido = ttl is not None and (time.time() - cache_file.stat().st_mtime) > ttl
         if not vencido:
@@ -170,6 +178,16 @@ def _fetch_dia(dia: date, forzar: bool = False) -> list[dict]:
     if cacheable:
         cache_file.write_text(json.dumps(rows), encoding="utf-8")
     return rows
+
+
+def refrescar_dia(dia: date) -> list[dict]:
+    """Vuelve a pedir un día puntual a la API en vivo, sin importar si su
+    caché ya estaba "cerrado para siempre", y reescribe el caché con lo que
+    devuelva -- usado por Cruce AFIP como red de seguridad antes de
+    reportar un comprobante como "sin match" (ver `calcular_cruce` en
+    afip.py), para que una carga tardía real nunca quede escondida detrás
+    de un caché viejo."""
+    return _fetch_dia(dia, forzar=True)
 
 
 def neto_y_cae_por_comprobante(desde: date, hasta_incl: date) -> dict[str, dict]:
@@ -364,10 +382,11 @@ def facts_panel_ventas(desde: date, hasta_incl: date, pais_zona_override: dict[s
     request, así que editar la tabla no requiere invalidar ningún cache).
 
     Performance (2026-10-08): el agregado de los meses YA CERRADOS no puede
-    cambiar más (mismo criterio que el cache por-día de _fetch_dia -- ver
-    `_mes_cerrado`, confirmado por Ezequiel: "si ventas vs afip ya cerró, no
-    va a cambiar, ya por temas fiscales y legales"), así que ese bloque se
-    cachea COMPLETO (ya agregado, no las filas crudas) en
+    cambiar más (criterio propio de Panel de Ventas, por mes calendario --
+    NO usa el margen de carga tardía de días de `_dia_fuera_de_margen`,
+    pensado para Cruce AFIP; confirmado por Ezequiel: "si ventas vs afip ya
+    cerró, no va a cambiar, ya por temas fiscales y legales"), así que ese
+    bloque se cachea COMPLETO (ya agregado, no las filas crudas) en
     `PANEL_AGG_CACHE` -- recalcularlo desde cero con ~400 días cacheados en
     disco tardaba ~19s en cada request (123 MB de JSON por-día a releer).
     Solo el mes EN CURSO se recalcula en vivo en cada request (pocos días,

@@ -32,7 +32,7 @@ from fastapi.responses import StreamingResponse
 from openpyxl import Workbook, load_workbook
 
 from database import get_db
-from ig_ventas import neto_y_cae_por_comprobante
+from ig_ventas import neto_y_cae_por_comprobante, refrescar_dia
 
 router = APIRouter(prefix="/api/afip", tags=["afip"])
 
@@ -281,6 +281,42 @@ def _rango_mes(periodo: str) -> tuple[date, date]:
     return primer, ultimo
 
 
+def _matchear(afip_rows, ig_por_cae: dict) -> tuple[dict, dict, dict, dict, list]:
+    """Hace el join AFIP<->ig_ventas (por CAE, con fallback PV+número) una
+    vez; extraído de `calcular_cruce` (2026-12-16) para poder repetirlo
+    después de refrescar en vivo los días de los faltantes, sin duplicar
+    la lógica de matching."""
+    afip_total: dict[str, float] = {}
+    ig_total: dict[str, float] = {}
+    afip_por_periodo: dict[tuple[str, str], float] = {}
+    ig_por_periodo: dict[tuple[str, str], float] = {}
+    faltantes = []
+
+    for f in afip_rows:
+        cae = (f["cod_autorizacion"] or "").strip()
+        neto = (f["imp_neto_gravado"] or 0) + (f["imp_neto_no_gravado"] or 0) + (f["imp_op_exentas"] or 0)
+        if f["credito"] == "Si":
+            neto = -neto
+        moneda = "USD" if (f["moneda"] or "").strip().upper() == "USD" else "ARS"
+        afip_total[moneda] = afip_total.get(moneda, 0.0) + neto
+        afip_por_periodo[(f["periodo"], moneda)] = afip_por_periodo.get((f["periodo"], moneda), 0.0) + neto
+
+        ig = ig_por_cae.get(cae)
+        if ig is None and cae:
+            ig = ig_por_cae.get(f"PVNUM:{f['punto_venta']}:{f['numero_desde']}")
+        if ig is None:
+            faltantes.append({
+                "fecha": f["fecha"], "tipo": f["tipo"], "punto_venta": f["punto_venta"],
+                "numero": f["numero_desde"], "cod_autorizacion": cae, "monto_neto": round(neto, 2),
+            })
+        else:
+            # moneda del lado AFIP, no la de ig -- ver docstring de calcular_cruce.
+            ig_total[moneda] = ig_total.get(moneda, 0.0) + ig["neto"]
+            ig_por_periodo[(f["periodo"], moneda)] = ig_por_periodo.get((f["periodo"], moneda), 0.0) + ig["neto"]
+
+    return afip_total, ig_total, afip_por_periodo, ig_por_periodo, faltantes
+
+
 def calcular_cruce() -> dict:
     """Compara, por moneda, TODA la Info AFIP ya cargada (todos los períodos
     de `afip_comprobantes`) contra ig_ventas en vivo -- mismo patrón que
@@ -310,34 +346,28 @@ def calcular_cruce() -> dict:
     primer_mes = _rango_mes(periodos[0])[0]
     ultimo_mes = _rango_mes(periodos[-1])[1]
     ig_por_cae = neto_y_cae_por_comprobante(primer_mes, ultimo_mes)
+    afip_total, ig_total, afip_por_periodo, ig_por_periodo, faltantes = _matchear(afip_rows, ig_por_cae)
 
-    afip_total: dict[str, float] = {}
-    ig_total: dict[str, float] = {}
-    afip_por_periodo: dict[tuple[str, str], float] = {}
-    ig_por_periodo: dict[tuple[str, str], float] = {}
-    faltantes = []
-
-    for f in afip_rows:
-        cae = (f["cod_autorizacion"] or "").strip()
-        neto = (f["imp_neto_gravado"] or 0) + (f["imp_neto_no_gravado"] or 0) + (f["imp_op_exentas"] or 0)
-        if f["credito"] == "Si":
-            neto = -neto
-        moneda = "USD" if (f["moneda"] or "").strip().upper() == "USD" else "ARS"
-        afip_total[moneda] = afip_total.get(moneda, 0.0) + neto
-        afip_por_periodo[(f["periodo"], moneda)] = afip_por_periodo.get((f["periodo"], moneda), 0.0) + neto
-
-        ig = ig_por_cae.get(cae)
-        if ig is None and cae:
-            ig = ig_por_cae.get(f"PVNUM:{f['punto_venta']}:{f['numero_desde']}")
-        if ig is None:
-            faltantes.append({
-                "fecha": f["fecha"], "tipo": f["tipo"], "punto_venta": f["punto_venta"],
-                "numero": f["numero_desde"], "cod_autorizacion": cae, "monto_neto": round(neto, 2),
-            })
-        else:
-            # moneda del lado AFIP, no la de ig -- ver docstring.
-            ig_total[moneda] = ig_total.get(moneda, 0.0) + ig["neto"]
-            ig_por_periodo[(f["periodo"], moneda)] = ig_por_periodo.get((f["periodo"], moneda), 0.0) + ig["neto"]
+    if faltantes:
+        # Red de seguridad (2026-12-16): un "faltante" acá puede ser un
+        # comprobante real sin cargar en Redline, O un caché por-día ya
+        # frizado que no se enteró de una carga tardía en Redline (ver
+        # docstring de ig_ventas.refrescar_dia) -- 3 comprobantes reales
+        # cayeron en el segundo caso. Antes de dar por perdido un
+        # comprobante, refrescar en vivo el día puntual de cada faltante
+        # (fuera del caché, pase lo que pase con su margen) y reintentar
+        # el match UNA sola vez.
+        dias_a_refrescar = set()
+        for fa in faltantes:
+            try:
+                dias_a_refrescar.add(datetime.strptime(fa["fecha"], "%d/%m/%Y").date())
+            except ValueError:
+                continue
+        for dia in dias_a_refrescar:
+            refrescar_dia(dia)
+        if dias_a_refrescar:
+            ig_por_cae = neto_y_cae_por_comprobante(primer_mes, ultimo_mes)
+            afip_total, ig_total, afip_por_periodo, ig_por_periodo, faltantes = _matchear(afip_rows, ig_por_cae)
 
     def _fila(afip_v, ig_v):
         afip_v, ig_v = round(afip_v, 2), round(ig_v, 2)
