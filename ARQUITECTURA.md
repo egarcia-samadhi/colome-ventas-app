@@ -1603,3 +1603,27 @@ Detalle completo en memoria de Claude,
 - **Cache en disco:** `/data/ig_ventas_cache` (persistente, volumen `/data`
   del servicio) + agregados cacheados (`panel_ventas_agg_cerrado.json`,
   `otros_analisis_agg_cerrado.json`, `snap_range_cache.json` en `/data`).
+- **Sin healthcheck en el servicio Swarm:** el 2026-11-27 el contenedor
+  quedó "zombie" (Docker lo mostraba `1/1 Running`, pero el proceso real
+  ya no existía — `docker logs` vacío, `docker exec` fallaba con
+  `error starting setns process: fork/exec /proc/self/fd/6: no such file
+  or directory`) y sirvió HTTP 502 varios días sin que nadie lo notara,
+  porque no hay healthcheck que lo marque `unhealthy`. Secuela del
+  reinicio del VPS del 2026-11-20. Resuelto con
+  `docker service update --force colome_colome-ventas`. Pendiente:
+  agregar healthcheck al servicio para detectar esto antes.
+- **Maestro de Clientes (`backend/clientes.py`, `GET /api/clientes`)**:
+  endpoint server-to-server pedido 2026-12-21 por Colomé-Producción (selector
+  de cliente del Simulador de Reservas, para no duplicar ahí la
+  deduplicación que hace `ig_ventas.ventas_por_cliente`). Devuelve
+  `[{codigo, nombre}]` -- código ERP (`c_cliente`) + nombre (`n_cliente`),
+  mismo universo que "Otros Análisis -> Por Cliente" (VINOS **, histórico
+  desde 2025-09-01). **NO lleva CUIT/razón social**: ig_ventas no trae esos
+  campos; la única fuente con CUIT es `afip_comprobantes` (carga manual
+  mensual vía Excel AFIP, cobertura parcial -- se descartó para este
+  maestro, ver docstring de `maestro_clientes` en `ig_ventas.py`). Auth
+  propia por header `X-Internal-Token` (env var `INTERNAL_API_TOKEN`, NO
+  el SSO de usuarios) -- lo consume un backend, no una persona logueada.
+  `c_cliente` se agregó recién a `CAMPOS_USADOS`: un día ya cacheado antes
+  de este cambio no lo tiene (mismo gotcha de siempre, purgar
+  `CACHE_DIR` en el VPS si hace falta).

@@ -59,6 +59,10 @@ CAMPOS_USADOS = (
     "d_comprobante", "numero", "fecha", "periodo", "n_provincia",
     "d_oficina", "d_categoria", "d_canal_venta", "d_zona_comercial",
     "d_pais", "d_rubro", "d_marca", "n_cliente", "cantidad_cajas9l",
+    # agregado 2026-12-21 para Maestro de Clientes (c_cliente, código ERP) --
+    # un día YA CACHEADO antes de este cambio no tiene esta clave (ver
+    # gotcha arriba, mismo patrón que c_articulo/n_vendedor).
+    "c_cliente",
     "costo_unit_mon_alt", "cantidad", "d_grupo",
     # agregados 2026-10-19 para Otros Análisis -> Por Cliente/SKU/Vendedor
     # (replica de Operaciones_de_Ventas.xlsx). Un día YA CACHEADO antes de
@@ -671,6 +675,26 @@ def ventas_por_cliente(desde: date, hasta_incl: date) -> list[dict]:
         })
     out.sort(key=lambda r: -r["ars"])
     return out
+
+
+def maestro_clientes(desde: date, hasta_incl: date) -> list[dict]:
+    """Maestro de Clientes (código ERP + nombre) para consumo de otros
+    proyectos (pedido 2026-12-21, Ezequiel vía agente de Colomé-Producción:
+    armar una herramienta interna que necesita este maestro). Mismo universo
+    que `ventas_por_cliente` (VINOS **, vía `_lineas_vinos`) -- NO incluye
+    CUIT/razón social: ig_ventas no trae esos campos, solo están en
+    `afip_comprobantes` (carga manual mensual, cobertura parcial), así que
+    se descartó esa fuente para este maestro."""
+    vistos: dict[str, str] = {}
+    for it in _lineas_vinos(desde, hasta_incl):
+        codigo = str(it.get("c_cliente") or "").strip()
+        if not codigo:
+            continue
+        vistos[codigo] = it.get("n_cliente") or "Sin cliente"
+    return [
+        {"c_cliente": codigo, "n_cliente": nombre}
+        for codigo, nombre in sorted(vistos.items(), key=lambda kv: kv[1])
+    ]
 
 
 def ventas_por_sku(desde: date, hasta_incl: date) -> list[dict]:
