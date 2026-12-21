@@ -1627,3 +1627,10 @@ Detalle completo en memoria de Claude,
   `c_cliente` se agregó recién a `CAMPOS_USADOS`: un día ya cacheado antes
   de este cambio no lo tiene (mismo gotcha de siempre, purgar
   `CACHE_DIR` en el VPS si hace falta).
+- **Gotcha real (2026-12-21) al agregar `clientes.py`:** el deploy inicial
+  crasheó el contenedor (`ModuleNotFoundError: clientes`) porque el
+  Dockerfile copia el backend con una lista explícita de archivos
+  (`COPY backend/app.py backend/... .`) y el archivo nuevo no se agregó
+  ahí -- mismo gotcha ya conocido de este patrón de Dockerfile. Cualquier
+  módulo `.py` nuevo del backend tiene que sumarse a esa línea del
+  Dockerfile, además de a `app.py`.
