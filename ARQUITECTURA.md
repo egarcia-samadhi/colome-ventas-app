@@ -1634,3 +1634,11 @@ Detalle completo en memoria de Claude,
   ahí -- mismo gotcha ya conocido de este patrón de Dockerfile. Cualquier
   módulo `.py` nuevo del backend tiene que sumarse a esa línea del
   Dockerfile, además de a `app.py`.
+
+## 2026-12-22 -- Indicador "Última conexión con Redline" en el header + TTL bajado a 15min
+
+Nuevo endpoint interno `GET /api/redline/last-sync` (requiere sesion) + modulo `backend/redline_sync.py` (archivo `/data/redline_last_sync.txt`, persistente en el volumen) que marca el timestamp UTC de la ultima llamada EXITOSA a Redline (`ig_ventas.py::_fetch_dia_remoto`). El `Header` de `AppShell.tsx` lo muestra debajo del usuario logueado: "Redline: dd/mm, HH:mm" (24hs, sin año/segundos -- pedido explicito, version anterior "Última conexión con Redline: ..." ocupaba demasiado espacio).
+
+`ig_ventas.py::TTL_MES_EN_CURSO` bajado de 6hs a 15min (mismo criterio ahora en Ventas/Tesoreria/Compras -- Produccion queda en 2hs aparte, por el volumen de `ig_stock`). Afecta solo a dias dentro del margen de 15 dias del mes en curso; "hoy" ya se pedia en vivo sin cache, dias ya cerrados siguen cacheados para siempre.
+
+**Gotcha real de esta sesion:** el `Dockerfile` de este repo usa lista EXPLICITA de archivos a copiar (no `COPY backend/ ./`) -- `redline_sync.py` (archivo nuevo) no se sumo a esa lista al principio y quedo afuera de la imagen sin que nada lo avisara (el endpoint devolvia 500/el modulo no existia en el contenedor). Cualquier `.py` nuevo en este backend necesita sumarse a mano al `COPY` del Dockerfile.
