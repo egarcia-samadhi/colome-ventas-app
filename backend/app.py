@@ -1,5 +1,7 @@
 import os
+import time
 
+import httpx
 from fastapi import FastAPI, Request
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse, JSONResponse
@@ -47,6 +49,39 @@ async def cache_static_assets(request: Request, call_next):
     return response
 
 
+# Cache en memoria de la revalidacion de is_active contra el portal --
+# {email: (es_activo, vencimiento_epoch)}. TTL corto (60s) para no pegarle
+# al portal en cada request, sin dejar una ventana larga como la del JWT
+# (hallazgo 4b de la auditoria ISO/SOC2, 2026-11-10: un usuario desactivado
+# en Perfiles seguia con acceso aca hasta que expiraba el token, max 12hs).
+_ACTIVE_CACHE: dict[str, tuple[bool, float]] = {}
+_ACTIVE_CACHE_TTL = 60
+
+
+def _is_active_in_portal(email: str) -> bool:
+    """Consulta al portal si el usuario sigue activo, con cache de 60s.
+    Si el portal no responde (caido, timeout), no bloquea el acceso --
+    se sigue confiando en el JWT como hasta ahora (fail-open), para que una
+    falla del portal no tire abajo esta app tambien."""
+    now = time.monotonic()
+    cached = _ACTIVE_CACHE.get(email)
+    if cached and cached[1] > now:
+        return cached[0]
+    try:
+        resp = httpx.get(
+            f"{PORTAL_URL}/api/internal/user-active",
+            params={"email": email},
+            headers={"X-Internal-Secret": SSO_SECRET_KEY},
+            timeout=3.0,
+        )
+        resp.raise_for_status()
+        active = bool(resp.json().get("active"))
+    except Exception:
+        return cached[0] if cached else True
+    _ACTIVE_CACHE[email] = (active, now + _ACTIVE_CACHE_TTL)
+    return active
+
+
 def get_sso_session(request: Request) -> dict | None:
     """Sesion SSO valida y con acceso a esta app, o None -- esta app no tiene
     login ni usuarios propios, el portal (colome-web) decide quien entra."""
@@ -59,6 +94,8 @@ def get_sso_session(request: Request) -> dict | None:
         return None
     role = (payload.get("apps") or {}).get(APP_SLUG)
     if not role:
+        return None
+    if not _is_active_in_portal(payload["sub"]):
         return None
     return {**payload, "role": role}
 
