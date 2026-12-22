@@ -28,6 +28,8 @@ from datetime import date, timedelta
 from pathlib import Path
 
 BASE = "http://51.161.76.107:8080/ords/redv12_emp001/redline_bi/ig_ventas"
+from redline_sync import marcar_sync_ok
+
 CACHE_DIR = Path(os.environ.get("IG_VENTAS_CACHE_DIR", "/data/ig_ventas_cache"))
 TIPOS_VALIDOS = {"FACTURAS VENTAS", "NOTA CREDITO VENTA", "NOTAS DE DEBITO VENTAS"}
 # ig_ventas trae líneas de 3 grupos (`d_grupo`): INSUMOS, SERVICIOS, VINOS **
@@ -110,10 +112,13 @@ def _fetch_dia_remoto(dia: date) -> list[dict]:
         if not data.get("hasMore"):
             break
         offset += limit
+    marcar_sync_ok()
     return rows
 
 
-TTL_MES_EN_CURSO = 6 * 3600  # segundos
+TTL_MES_EN_CURSO = 15 * 60  # segundos -- bajado de 6hs a 15min, pedido
+# explicito de Ezequiel 2026-12-22 (mismo orden de magnitud que chakana-ventas
+# contra Bejerman, TTL 180s, sin problema de carga reportado ahi)
 DIAS_MARGEN_CARGA_TARDIA = 15  # ver docstring de _dia_fuera_de_margen
 
 

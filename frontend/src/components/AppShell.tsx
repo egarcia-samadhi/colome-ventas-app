@@ -53,6 +53,7 @@ export function Sidebar({ title, children }: { title: string; children?: React.R
 export function Header({ current }: { current: string }) {
   const [user, setUser] = useState<{ email: string; name: string; role: string } | null>(null);
   const [checked, setChecked] = useState(false);
+  const [lastSync, setLastSync] = useState<string | null>(null);
   // Las 3 vistas de Ventas (SNAP/Panel/Región) viven todas en "/" y se
   // distinguen por hash (#snap/#panel/#region, ver app/page.tsx) -- se
   // trackea acá para resaltar el pill correcto sin recargar la página.
@@ -67,6 +68,13 @@ export function Header({ current }: { current: string }) {
         window.location.href = `https://colome-web.gruposamadhiai.com/?next=${next}`;
       })
       .finally(() => setChecked(true));
+  }, []);
+
+  useEffect(() => {
+    fetch("/api/redline/last-sync")
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
+      .then((d) => setLastSync(d.last_sync))
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -112,12 +120,19 @@ export function Header({ current }: { current: string }) {
           <img src="/logo-colome-transparente.png" alt="Bodega Colomé" className="h-9 w-auto" />
         </a>
         {user && (
-          <div className="flex items-center gap-2 text-[#847c68] leading-none">
-            <span className="text-xs">{user.name || user.email}</span>
-            <span className="text-[10px] uppercase tracking-wide text-[#a39a84]">{user.role}</span>
-            <button onClick={logout} className="text-[10px] uppercase tracking-wide underline hover:text-[#7D4E5B] transition-colors">
-              Salir
-            </button>
+          <div className="flex flex-col items-end gap-1">
+            <div className="flex items-center gap-2 text-[#847c68] leading-none">
+              <span className="text-xs">{user.name || user.email}</span>
+              <span className="text-[10px] uppercase tracking-wide text-[#a39a84]">{user.role}</span>
+              <button onClick={logout} className="text-[10px] uppercase tracking-wide underline hover:text-[#7D4E5B] transition-colors">
+                Salir
+              </button>
+            </div>
+            {lastSync && (
+              <span className="text-[10px] text-[#a39a84]">
+                Última conexión con Redline: {new Date(lastSync).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}
+              </span>
+            )}
           </div>
         )}
       </div>

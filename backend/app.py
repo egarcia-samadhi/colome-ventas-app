@@ -108,6 +108,14 @@ async def me(request: Request):
     return {"email": session["sub"], "name": session.get("name"), "role": session["role"]}
 
 
+@app.get("/api/redline/last-sync")
+async def redline_last_sync(request: Request):
+    if not get_sso_session(request):
+        return JSONResponse({"detail": "not authenticated"}, status_code=401)
+    from redline_sync import ultimo_sync
+    return {"last_sync": ultimo_sync()}
+
+
 # Debe registrarse ANTES del catch-all de abajo (FastAPI matchea rutas en
 # orden de registro -- el catch-all "/{path:path}" tomaría /api/afip/* si
 # se incluyera despues).
