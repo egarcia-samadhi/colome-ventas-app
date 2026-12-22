@@ -130,7 +130,7 @@ export function Header({ current }: { current: string }) {
             </div>
             {lastSync && (
               <span className="text-[10px] text-[#a39a84]">
-                Última conexión con Redline: {new Date(lastSync).toLocaleString("es-AR", { dateStyle: "short", timeStyle: "short" })}
+                Redline: {new Date(lastSync).toLocaleString("es-AR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false })}
               </span>
             )}
           </div>
