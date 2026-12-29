@@ -17,7 +17,7 @@ import hmac
 import os
 from datetime import date
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException
 
 from ig_ventas import maestro_clientes
 
@@ -34,21 +34,5 @@ def require_internal_token(x_internal_token: str | None = Header(default=None)):
 
 @router.get("")
 async def obtener_maestro_clientes(_=Depends(require_internal_token)):
-    rows = maestro_clientes(DESDE_HISTORICO, date.today())
-    return [{"codigo": r["c_cliente"], "nombre": r["n_cliente"]} for r in rows]
-
-
-@router.get("/maestro-sso")
-async def obtener_maestro_clientes_sso(request: Request):
-    """Mismo maestro de arriba, pero con el login SSO normal (admin) en vez
-    de X-Internal-Token -- parche temporal del 2026-12-29: la conexión
-    server-to-server con colome-produccion-app (vía X-Internal-Token) está
-    caída (401, token desincronizado entre ambos servicios) y Ezequiel pidió
-    traer el maestro igual para cargarlo a mano del otro lado, sin tocar el
-    VPS. Sacar cuando se resuelva el token real."""
-    from app import get_sso_session
-    session = get_sso_session(request)
-    if not session or session.get("role") != "admin":
-        raise HTTPException(status_code=403, detail="admin only")
     rows = maestro_clientes(DESDE_HISTORICO, date.today())
     return [{"codigo": r["c_cliente"], "nombre": r["n_cliente"]} for r in rows]
